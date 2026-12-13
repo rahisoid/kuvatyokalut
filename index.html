@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kuvatyökalut">
+<title>Kuvatyökalut</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0c1116;color:#e9eef4;font:16px/1.5 system-ui,sans-serif;padding:24px;text-align:center}</style>
+</head>
+<body>
+<p id="v">Avataan…</p>
+<script>
+{
+const v = document.getElementById('v');
+const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+(async () => {
+  let k = (location.hash.match(/k=([\w-]+)/) || [])[1];
+  try { if (k) localStorage.setItem('kt-avain', k); else k = localStorage.getItem('kt-avain'); } catch (e) {}
+  if (!k) { v.textContent = 'Tämä sivu on yksityinen. Avaa se omalla linkilläsi.'; return; }
+  const r = await fetch('paketti.bin', { cache: 'no-cache' });
+  if (!r.ok) throw new Error('paketti puuttuu');
+  const buf = new Uint8Array(await r.arrayBuffer());
+  const avain = await crypto.subtle.importKey('raw', b64(k), 'AES-GCM', false, ['decrypt']);
+  let raaka;
+  try { raaka = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, avain, buf.slice(12)); }
+  catch (e) { try { localStorage.removeItem('kt-avain'); } catch (_) {} v.textContent = 'Linkin avain ei kelpaa.'; return; }
+  const json = await new Response(new Blob([raaka]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  const t = JSON.parse(json);
+  const tavut = (p) => b64(t[p]);
+  const tiedostot = {};
+  for (const p in t) if (p.startsWith('py/')) tiedostot[p] = tavut(p);
+  window.KT_TIEDOSTOT = tiedostot;
+  window.KT_WORKER_URL = URL.createObjectURL(new Blob([tavut('worker.js')], { type: 'text/javascript' }));
+  const html = new TextDecoder().decode(tavut('index.html'));
+  document.open(); document.write(html); document.close();
+})().catch((e) => { v.textContent = 'Avaus epäonnistui: ' + (e.message || e); });
+}
+</script>
+</body>
+</html>
